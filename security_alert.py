@@ -123,10 +123,51 @@ def parse_node(xml):
     return items
 
 
+PG_URL = "https://www.postgresql.org/support/security/"
+
+
+def parse_postgresql(page):
+    """PostgreSQL guvenlik sayfasi: her CVE icin aciklama satirini bul."""
+    items = []
+    text = _strip(re.sub(r"</(tr|td|p|div)>", "\n", page, flags=re.I))
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    for i, l in enumerate(lines):
+        m = re.fullmatch(r"(CVE-\d{4}-\d+)", l)
+        if not m or any(x["id"] == m.group(1) for x in items):
+            continue
+        # Aciklama genelde CVE'den hemen once ("... more details") ya da sonra gelir
+        desc = ""
+        for j in range(i - 1, max(i - 4, -1), -1):
+            cand = lines[j]
+            if cand.lower() not in ("more details", "announcement") and not cand.startswith("CVE-") \
+                    and len(cand) > 15 and not re.match(r"^[\d.,\s]+$", cand) and "AV:" not in cand:
+                desc = cand
+                break
+        score = ""
+        for j in range(i + 1, min(i + 10, len(lines))):
+            if lines[j].startswith("CVE-"):
+                break
+            if lines[j].startswith("AV:") and re.fullmatch(r"\d{1,2}\.\d", lines[j - 1]):
+                score = lines[j - 1]
+                break
+        items.append({
+            "id": m.group(1),
+            "title": f"PostgreSQL resmi duyuru{(' – CVSS ' + score) if score else ''}",
+            "desc": desc,
+            "url": PG_URL,
+            "src": "resmi",
+        })
+    return items
+
+
 def fetch_official(seen):
     """Resmi duyurular. Bir kaynak ilk kez taraniyorsa eski duyurulari gondermeden kaydeder."""
     out = []
-    sources = {"nginx": (NGINX_URL, parse_nginx), "nodejs": (NODE_URL, parse_node)}
+    sources = {
+        "nginx": (NGINX_URL, parse_nginx),
+        "nodejs": (NODE_URL, parse_node),
+        "postgresql": (PG_URL, parse_postgresql),
+    }
     for name in OFFICIAL:
         if name not in sources:
             print(f"Desteklenmeyen resmi kaynak: {name}", file=sys.stderr)
