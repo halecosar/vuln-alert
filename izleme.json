@@ -1,35 +1,88 @@
 {
   "_aciklama": "Izlenecek araclar. Ekleme/cikarma yapmak icin bu dosyayi duzenle.",
-
   "_resmi_aciklama": "Araclarin kendi resmi guvenlik sayfalari. Seviyeden bagimsiz hepsi gonderilir. Desteklenenler: nginx, nodejs, postgresql",
-  "resmi_duyurular": ["nginx", "nodejs", "postgresql"],
-
+  "resmi_duyurular": [
+    "nginx",
+    "nodejs",
+    "postgresql"
+  ],
   "_paketler_aciklama": "Paket gelistiricilerinin GitHub'da kendi yayimladigi guvenlik duyurulari (seviyeler'e gore filtrelenir).",
   "paketler": {
     "npm": [
-      "@nestjs/core", "@nestjs/common", "@nestjs/platform-express", "@nestjs/jwt", "@nestjs/passport",
-      "express", "passport", "jsonwebtoken", "axios", "multer", "body-parser",
-      "mongoose", "pg", "mysql2", "redis", "ioredis", "typeorm", "prisma", "sequelize",
-      "next", "react", "react-dom", "vite", "webpack",
-      "wrangler", "miniflare", "@cloudflare/workers-sdk"
+      "@nestjs/core",
+      "@nestjs/common",
+      "@nestjs/platform-express",
+      "@nestjs/jwt",
+      "@nestjs/passport",
+      "express",
+      "passport",
+      "jsonwebtoken",
+      "axios",
+      "multer",
+      "body-parser",
+      "mongoose",
+      "pg",
+      "mysql2",
+      "redis",
+      "ioredis",
+      "typeorm",
+      "prisma",
+      "sequelize",
+      "next",
+      "react",
+      "react-dom",
+      "vite",
+      "webpack",
+      "wrangler",
+      "miniflare",
+      "@cloudflare/workers-sdk",
+      "@azure/identity",
+      "@azure/msal-node",
+      "@azure/storage-blob"
     ],
     "composer": [
-      "laravel/framework", "laravel/sanctum", "laravel/passport", "laravel/fortify",
-      "laravel/socialite", "livewire/livewire", "guzzlehttp/guzzle", "symfony/http-kernel"
+      "laravel/framework",
+      "laravel/sanctum",
+      "laravel/passport",
+      "laravel/fortify",
+      "laravel/socialite",
+      "livewire/livewire",
+      "guzzlehttp/guzzle",
+      "symfony/http-kernel"
     ],
     "go": [
       "github.com/cloudflare/cloudflared"
     ]
   },
-
   "_urunler_aciklama": "Sunucu yazilimlari ve servisler. NVD'de bu ifadeyi iceren yeni CVE'ler ve CISA'nin 'aktif istismar' listesi taranir.",
   "urunler": [
-    "nginx", "Node.js", "PostgreSQL", "pgAdmin", "Cloudflare", "cloudflared",
-    "MySQL", "MariaDB", "MongoDB", "Redis",
-    "Apache HTTP Server", "ModSecurity", "PHP versions", "Laravel", "NestJS", "Next.js",
-    "OpenSSL", "OpenSSH", "Docker", "Ubuntu", "Certbot", "Git"
+    "nginx",
+    "Node.js",
+    "PostgreSQL",
+    "pgAdmin",
+    "Cloudflare",
+    "cloudflared",
+    "MySQL",
+    "MariaDB",
+    "MongoDB",
+    "Redis",
+    "Apache HTTP Server",
+    "ModSecurity",
+    "PHP versions",
+    "Laravel",
+    "NestJS",
+    "Next.js",
+    "OpenSSL",
+    "OpenSSH",
+    "Docker",
+    "Ubuntu",
+    "Certbot",
+    "Git",
+    "Azure",
+    "Fathom"
   ],
-
   "_seviye_aciklama": "NVD ve paket duyurulari icin seviye: CRITICAL, HIGH, MEDIUM, LOW. Daha fazla bildirim icin HIGH ekle.",
-  "seviyeler": ["CRITICAL"]
+  "seviyeler": [
+    "CRITICAL"
+  ]
 }
