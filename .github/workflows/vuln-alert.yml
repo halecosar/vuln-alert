@@ -22,8 +22,7 @@ jobs:
       - name: Tara ve Google Chat'e gönder
         env:
           GCHAT_WEBHOOK_URL: ${{ secrets.GCHAT_WEBHOOK_URL }}
-          KEYWORDS: ${{ vars.KEYWORDS }}
-          SEVERITIES: ${{ vars.SEVERITIES || 'CRITICAL' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python security_alert.py
 
       - name: Gönderilenleri kaydet
