@@ -97,6 +97,7 @@ def parse_nginx(page):
         if a.get("good"):
             extra.append(f"Güvenli: {a['good']}")
         items.append({
+            "grp": a.get("good", ""),
             "id": ident,
             "title": "nginx resmi duyuru" + (f" – önem: {a['severity']}" if a.get("severity") else ""),
             "desc": a["name"] + (". " + ". ".join(extra) if extra else ""),
@@ -113,9 +114,18 @@ def parse_node(xml):
         title = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", it, flags=re.S)
         link = re.search(r"<link>(.*?)</link>", it, flags=re.S)
         desc = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", it, flags=re.S)
+        pub = re.search(r"<pubDate>(.*?)</pubDate>", it, flags=re.S)
         if not title or not link:
             continue
+        date = None
+        if pub:
+            try:
+                from email.utils import parsedate_to_datetime
+                date = parsedate_to_datetime(pub.group(1).strip())
+            except Exception:
+                pass
         items.append({
+            "date": date,
             "id": link.group(1).strip(),
             "title": "Node.js resmi güvenlik duyurusu",
             "desc": h.unescape(title.group(1).strip()) + (
@@ -185,11 +195,22 @@ def fetch_official(seen):
             continue
         marker = f"init|{name}"
         if marker not in seen:
-            # Ilk calisma: gecmis duyurulari bildirme, sadece kaydet
-            for it in items:
-                seen.add(f"{it['id']}|{it['src']}")
+            # Ilk calisma: eski duyurulari kaydet, ama SON duyurulari yine de gonder
+            recent_cut = datetime.now(timezone.utc) - timedelta(days=30)
+            latest_grp = items[0].get("grp") if items else None
+            recent = []
+            for idx, it in enumerate(items):
+                d = it.get("date")
+                is_recent = (d is not None and d >= recent_cut) or \
+                    (latest_grp and it.get("grp") == latest_grp) or \
+                    (name == "postgresql" and idx < 3)
+                if is_recent:
+                    recent.append(it)
+                else:
+                    seen.add(f"{it['id']}|{it['src']}")
             seen.add(marker)
-            print(f"{name}: ilk tarama, {len(items)} eski duyuru kaydedildi.")
+            print(f"{name}: ilk tarama, {len(items) - len(recent)} eski duyuru kaydedildi, {len(recent)} yeni duyuru gonderilecek.")
+            out.extend(recent)
             continue
         out.extend(items)
     return out
