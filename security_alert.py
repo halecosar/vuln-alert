@@ -36,7 +36,6 @@ with open(CONFIG_FILE, encoding="utf-8") as f:
     CFG = json.load(f)
 SEVERITIES = [s.upper() for s in CFG.get("seviyeler", ["CRITICAL"])]
 PRODUCTS = CFG.get("urunler", [])
-PACKAGES = CFG.get("paketler", {})
 
 
 def get_json(url, headers=None, retries=3):
@@ -48,6 +47,9 @@ def get_json(url, headers=None, retries=3):
                 return json.load(r)
         except Exception as e:
             print(f"Hata ({url[:70]}...): {e}", file=sys.stderr)
+            code = getattr(e, "code", None)
+            if code and 400 <= code < 500 and code != 429:
+                return None  # kalici hata, tekrar denemeye gerek yok
             time.sleep(10 * (i + 1))
     return None
 
@@ -173,25 +175,125 @@ def parse_postgresql(page):
     return items
 
 
+OPENSSH_URL = "https://www.openssh.com/security.html"
+GH_REPOS = CFG.get("resmi_github_depolari", [])
+GROUPS = CFG.get("paket_gruplari", [])
+
+
+def gh_headers():
+    h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if GH_TOKEN:
+        h["Authorization"] = f"Bearer {GH_TOKEN}"
+    return h
+
+
+def _iso(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def fetch_openssl():
+    """OpenSSL'in kendi GitHub deposundaki (openssl/release-metadata) CVE JSON dosyalari."""
+    import glob
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp()
+    r = subprocess.run(["git", "clone", "-q", "--depth", "1",
+                        "https://github.com/openssl/release-metadata", d], capture_output=True)
+    if r.returncode != 0:
+        print(f"OpenSSL deposu indirilemedi: {r.stderr.decode()[:200]}", file=sys.stderr)
+        return []
+    items = []
+    for f in glob.glob(os.path.join(d, "secjson", "CVE-*.json")):
+        try:
+            j = json.load(open(f, encoding="utf-8"))
+            cna = j["containers"]["cna"]
+        except Exception:
+            continue
+        sev = ""
+        for m in cna.get("metrics", []):
+            sev = m.get("other", {}).get("content", {}).get("text", "") or sev
+        refs = [x["url"] for x in cna.get("references", []) if "secadv" in x.get("url", "")]
+        items.append({
+            "date": _iso(cna.get("datePublic", "")),
+            "id": j["cveMetadata"]["cveId"],
+            "title": "OpenSSL resmi duyuru" + (f" – önem: {sev}" if sev else ""),
+            "desc": cna.get("title") or cna.get("descriptions", [{}])[0].get("value", "")[:200],
+            "url": refs[0] if refs else "https://openssl-library.org/news/vulnerabilities/",
+            "src": "resmi",
+        })
+    items.sort(key=lambda x: x["date"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    return items
+
+
+def parse_openssh(page):
+    items = []
+    for li in re.findall(r"<li>(.*?)</li>", page, flags=re.S | re.I):
+        lines = [l.strip() for l in _strip(li).splitlines() if l.strip()]
+        if not lines:
+            continue
+        m = re.match(r"([A-Z][a-z]+ \d{1,2}, \d{4})", lines[0])
+        if not m:
+            continue
+        try:
+            date = datetime.strptime(m.group(1), "%B %d, %Y").replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        body = " ".join(lines[1:])
+        cves = re.findall(r"CVE-\d{4}-\d+", body)
+        summary = " ".join(lines[1:3])
+        items.append({
+            "date": date,
+            "id": cves[0] if cves else f"openssh:{m.group(1)}:{summary[:60]}",
+            "title": f"OpenSSH resmi duyuru ({m.group(1)})",
+            "desc": summary,
+            "url": "https://www.openssh.com/security.html",
+            "src": "resmi",
+        })
+    return items
+
+
+def fetch_gh_repo(repo):
+    """Projenin kendi GitHub deposunda yayimladigi guvenlik duyurulari."""
+    q = urllib.parse.urlencode({"state": "published", "per_page": 100, "sort": "published", "direction": "desc"})
+    data = get_json(f"https://api.github.com/repos/{repo}/security-advisories?{q}", gh_headers()) or []
+    items = []
+    for a in data:
+        items.append({
+            "date": _iso(a.get("published_at") or ""),
+            "id": a.get("cve_id") or a["ghsa_id"],
+            "title": f"{repo} resmi duyuru – önem: {a.get('severity', '?')}",
+            "desc": a.get("summary", ""),
+            "url": a.get("html_url", ""),
+            "src": "resmi",
+        })
+    return items
+
+
 def fetch_official(seen):
-    """Resmi duyurular. Bir kaynak ilk kez taraniyorsa eski duyurulari gondermeden kaydeder."""
+    """Resmi duyurular. Bir kaynak ilk kez taraniyorsa eski duyurulari kaydeder, son 30 gunu gonderir."""
     out = []
     sources = {
-        "nginx": (NGINX_URL, parse_nginx),
-        "nodejs": (NODE_URL, parse_node),
-        "postgresql": (PG_URL, parse_postgresql),
+        "nginx": lambda: parse_nginx(get_text(NGINX_URL) or ""),
+        "nodejs": lambda: parse_node(get_text(NODE_URL) or ""),
+        "postgresql": lambda: parse_postgresql(get_text(PG_URL) or ""),
+        "openssl": fetch_openssl,
+        "openssh": lambda: parse_openssh(get_text(OPENSSH_URL) or ""),
     }
-    for name in OFFICIAL:
-        if name not in sources:
+    jobs = [(n, sources.get(n)) for n in OFFICIAL] + [(f"gh:{r}", (lambda r=r: fetch_gh_repo(r))) for r in GH_REPOS]
+    for name, fn in jobs:
+        if fn is None:
             print(f"Desteklenmeyen resmi kaynak: {name}", file=sys.stderr)
             continue
-        url, parser = sources[name]
-        page = get_text(url)
-        if not page:
+        try:
+            items = fn()
+        except Exception as e:
+            print(f"{name}: hata: {e}", file=sys.stderr)
             continue
-        items = parser(page)
         if not items:
-            print(f"{name}: duyuru bulunamadi (sayfa yapisi degismis olabilir)", file=sys.stderr)
+            print(f"{name}: duyuru bulunamadi", file=sys.stderr)
             continue
         marker = f"init|{name}"
         if marker not in seen:
@@ -209,41 +311,36 @@ def fetch_official(seen):
                 else:
                     seen.add(f"{it['id']}|{it['src']}")
             seen.add(marker)
-            print(f"{name}: ilk tarama, {len(items) - len(recent)} eski duyuru kaydedildi, {len(recent)} yeni duyuru gonderilecek.")
+            print(f"{name}: ilk tarama, {len(items) - len(recent)} eski kaydedildi, {len(recent)} yeni gonderilecek.")
             out.extend(recent)
             continue
         out.extend(items)
     return out
 
 
-# ---------- 1) GitHub Advisory Database: paket gelistiricilerinin duyurulari ----------
+# ---------- GitHub Advisory Database: paket gelistiricilerinin duyurulari ----------
 def fetch_ghsa():
     since = (datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)).strftime("%Y-%m-%d")
-    # GitHub "critical/high/medium/low" kullanir
     gh_sev = {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "MODERATE": "medium", "LOW": "low"}
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    if GH_TOKEN:
-        headers["Authorization"] = f"Bearer {GH_TOKEN}"
     items = []
-    for eco, pkgs in PACKAGES.items():
+    for g in GROUPS:
+        pkgs = g.get("paketler", [])
         if not pkgs:
             continue
-        for sev in {gh_sev[s] for s in SEVERITIES if s in gh_sev}:
+        for sev in {gh_sev[s.upper()] for s in g.get("seviyeler", SEVERITIES) if s.upper() in gh_sev}:
             q = urllib.parse.urlencode({
                 "type": "reviewed",
-                "ecosystem": eco,
+                "ecosystem": g.get("ekosistem", "npm"),
                 "affects": ",".join(pkgs),
                 "severity": sev,
                 "published": f">={since}",
                 "per_page": 100,
             })
-            data = get_json(f"{GHSA_URL}?{q}", headers) or []
-            for a in data:
+            for a in get_json(f"{GHSA_URL}?{q}", gh_headers()) or []:
                 names = sorted({v["package"]["name"] for v in a.get("vulnerabilities", []) if v.get("package")})
-                ident = a.get("cve_id") or a["ghsa_id"]
                 items.append({
-                    "id": ident,
-                    "title": f"{sev.upper()} – {', '.join(names)} (geliştirici duyurusu)",
+                    "id": a.get("cve_id") or a["ghsa_id"],
+                    "title": f"{sev.upper()} – {', '.join(names)} [{g.get('ad', '')}]",
                     "desc": a.get("summary", ""),
                     "url": a.get("html_url", ""),
                     "src": "ghsa",
@@ -299,7 +396,7 @@ def fetch_kev():
     if not data:
         return []
     cutoff = (datetime.now(timezone.utc) - timedelta(days=2)).date().isoformat()
-    names = PRODUCTS + [p.split("/")[-1] for pkgs in PACKAGES.values() for p in pkgs]
+    names = PRODUCTS
     items = []
     for v in data.get("vulnerabilities", []):
         if v.get("dateAdded", "") < cutoff:
