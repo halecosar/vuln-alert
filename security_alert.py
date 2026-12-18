@@ -57,6 +57,100 @@ def mentions_product(text, product):
     return re.search(r"(?<![\w-])" + re.escape(product.lower()) + r"(?![\w-])", text.lower()) is not None
 
 
+OFFICIAL = [s.lower() for s in CFG.get("resmi_duyurular", [])]
+NGINX_URL = "https://nginx.org/en/security_advisories.html"
+NODE_URL = "https://nodejs.org/en/feed/vulnerability.xml"
+
+
+def get_text(url, retries=3):
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "vuln-alert/2.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception as e:
+            print(f"Hata ({url}): {e}", file=sys.stderr)
+            time.sleep(10 * (i + 1))
+    return None
+
+
+def _strip(html):
+    import html as h
+    txt = re.sub(r"<br\s*/?>", "\n", html, flags=re.I)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    return h.unescape(txt)
+
+
+def parse_nginx(page):
+    items = []
+    for li in re.findall(r"<li>(.*?)</li>", page, flags=re.S | re.I):
+        if "Severity:" not in li:
+            continue
+        lines = [l.strip() for l in _strip(li).splitlines() if l.strip()]
+        title = lines[0]
+        sev = next((l.split(":", 1)[1].strip() for l in lines if l.startswith("Severity:")), "")
+        vuln = next((l for l in lines if l.startswith("Vulnerable:")), "")
+        fixed = next((l for l in lines if l.startswith("Not vulnerable:")), "")
+        cves = re.findall(r"CVE-\d{4}-\d+", li)
+        ident = cves[0] if cves else "nginx:" + title
+        items.append({
+            "id": ident,
+            "title": f"nginx resmi duyuru – önem: {sev}",
+            "desc": f"{title}. {vuln}. {fixed}".strip(". "),
+            "url": NGINX_URL,
+            "src": "resmi",
+        })
+    return items
+
+
+def parse_node(xml):
+    import html as h
+    items = []
+    for it in re.findall(r"<item>(.*?)</item>", xml, flags=re.S | re.I):
+        title = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", it, flags=re.S)
+        link = re.search(r"<link>(.*?)</link>", it, flags=re.S)
+        desc = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", it, flags=re.S)
+        if not title or not link:
+            continue
+        items.append({
+            "id": link.group(1).strip(),
+            "title": "Node.js resmi güvenlik duyurusu",
+            "desc": h.unescape(title.group(1).strip()) + (
+                " – " + _strip(h.unescape(desc.group(1))).strip()[:200] if desc and desc.group(1).strip() else ""),
+            "url": link.group(1).strip(),
+            "src": "resmi",
+        })
+    return items
+
+
+def fetch_official(seen):
+    """Resmi duyurular. Bir kaynak ilk kez taraniyorsa eski duyurulari gondermeden kaydeder."""
+    out = []
+    sources = {"nginx": (NGINX_URL, parse_nginx), "nodejs": (NODE_URL, parse_node)}
+    for name in OFFICIAL:
+        if name not in sources:
+            print(f"Desteklenmeyen resmi kaynak: {name}", file=sys.stderr)
+            continue
+        url, parser = sources[name]
+        page = get_text(url)
+        if not page:
+            continue
+        items = parser(page)
+        if not items:
+            print(f"{name}: duyuru bulunamadi (sayfa yapisi degismis olabilir)", file=sys.stderr)
+            continue
+        marker = f"init|{name}"
+        if marker not in seen:
+            # Ilk calisma: gecmis duyurulari bildirme, sadece kaydet
+            for it in items:
+                seen.add(f"{it['id']}|{it['src']}")
+            seen.add(marker)
+            print(f"{name}: ilk tarama, {len(items)} eski duyuru kaydedildi.")
+            continue
+        out.extend(items)
+    return out
+
+
 # ---------- 1) GitHub Advisory Database: paket gelistiricilerinin duyurulari ----------
 def fetch_ghsa():
     since = (datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)).strftime("%Y-%m-%d")
@@ -187,8 +281,10 @@ def main():
 
     seen = load_seen()
     found = {}
-    # Oncelik: aktif istismar > gelistirici duyurusu > NVD (ayni CVE tek mesajda)
-    for it in fetch_kev() + fetch_ghsa() + fetch_nvd():
+    seen_before = set(seen)
+    # Oncelik: aktif istismar > resmi duyuru > gelistirici duyurusu > NVD (ayni CVE tek mesajda)
+    official = fetch_official(seen)
+    for it in fetch_kev() + official + fetch_ghsa() + fetch_nvd():
         key = f"{it['id']}|{it['src']}"
         if key in seen or it["id"] in found:
             continue
@@ -198,6 +294,8 @@ def main():
         found[it["id"]] = (key, it)
 
     if not found:
+        if seen != seen_before:
+            save_seen(seen)
         print("Izlenen araclarda yeni acik yok.")
         return
 

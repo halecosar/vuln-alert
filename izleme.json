@@ -1,50 +1,15 @@
 {
   "_aciklama": "Izlenecek araclar. Ekleme/cikarma yapmak icin bu dosyayi duzenle.",
 
-  "_paketler_aciklama": "Paket gelistiricilerinin GitHub uzerinden kendi yayimladigi guvenlik duyurulari (GitHub Advisory Database).",
-  "paketler": {
-    "composer": [
-      "laravel/framework",
-      "laravel/sanctum",
-      "laravel/passport",
-      "laravel/fortify",
-      "laravel/socialite",
-      "livewire/livewire",
-      "guzzlehttp/guzzle"
-    ],
-    "npm": [
-      "@nestjs/core",
-      "@nestjs/common",
-      "@nestjs/platform-express",
-      "@nestjs/jwt",
-      "@nestjs/passport",
-      "express",
-      "passport",
-      "jsonwebtoken",
-      "mongoose",
-      "pg",
-      "mysql2",
-      "redis",
-      "ioredis"
-    ]
-  },
+  "_resmi_aciklama": "Araclarin kendi resmi guvenlik duyurulari. Bunlar seviyeden bagimsiz hepsi gonderilir. Desteklenenler: nginx, nodejs",
+  "resmi_duyurular": ["nginx", "nodejs"],
 
-  "_urunler_aciklama": "Sunucu yazilimlari. NVD'de bu ifadeyi iceren yeni CVE'ler ve CISA'nin 'aktif istismar' listesi taranir.",
-  "urunler": [
-    "nginx",
-    "Apache HTTP Server",
-    "ModSecurity",
-    "Cloudflare",
-    "MySQL",
-    "PostgreSQL",
-    "MongoDB",
-    "Redis",
-    "Node.js",
-    "Laravel",
-    "NestJS",
-    "PHP versions"
-  ],
+  "_paketler_aciklama": "Istersen npm/composer paketleri de eklenebilir, ornek: {\"npm\": [\"express\"], \"composer\": [\"laravel/framework\"]}",
+  "paketler": {},
 
-  "_seviye_aciklama": "CRITICAL, HIGH, MODERATE/MEDIUM, LOW. Daha fazla bildirim icin HIGH ekleyebilirsin.",
+  "_urunler_aciklama": "Yedek kaynak: NVD'de bu ifadeyi iceren yeni CVE'ler ve CISA'nin 'aktif istismar' listesi.",
+  "urunler": ["nginx", "Node.js"],
+
+  "_seviye_aciklama": "NVD yedek taramasi icin seviye: CRITICAL, HIGH, MEDIUM, LOW",
   "seviyeler": ["CRITICAL"]
 }
