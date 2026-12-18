@@ -4,7 +4,12 @@ on:
   schedule:
     # Günde 2 kez: 09:00 ve 21:00 (Türkiye saati, UTC+3)
     - cron: "0 6,18 * * *"
-  workflow_dispatch: {}  # Elle test etmek için "Run workflow" düğmesi
+  workflow_dispatch:  # Elle calistirmak icin "Run workflow" dugmesi
+    inputs:
+      test_mesaji:
+        description: "Chat'e test mesaji da gonderilsin mi?"
+        type: boolean
+        default: true
 
 permissions:
   contents: write  # seen.json dosyasını güncelleyebilmek için
@@ -23,6 +28,7 @@ jobs:
         env:
           GCHAT_WEBHOOK_URL: ${{ secrets.GCHAT_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TEST_MESAJI: ${{ inputs.test_mesaji }}
         run: python security_alert.py
 
       - name: Gönderilenleri kaydet

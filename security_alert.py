@@ -58,7 +58,7 @@ def mentions_product(text, product):
 
 
 OFFICIAL = [s.lower() for s in CFG.get("resmi_duyurular", [])]
-NGINX_URL = "https://nginx.org/en/security_advisories.html"
+NGINX_URL = "https://raw.githubusercontent.com/nginx/nginx.org/main/xml/en/security_advisories.xml"
 NODE_URL = "https://nodejs.org/en/feed/vulnerability.xml"
 
 
@@ -82,22 +82,25 @@ def _strip(html):
 
 
 def parse_nginx(page):
+    """nginx'in kendi kaynak dosyasi: <item name=... cve=... good=... vulnerable=...>"""
+    import html as h
     items = []
-    for li in re.findall(r"<li>(.*?)</li>", page, flags=re.S | re.I):
-        if "Severity:" not in li:
+    for attrs in re.findall(r"<item\s+([^>]*)>", page, flags=re.S):
+        a = {k: h.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', attrs)}
+        if "name" not in a:
             continue
-        lines = [l.strip() for l in _strip(li).splitlines() if l.strip()]
-        title = lines[0]
-        sev = next((l.split(":", 1)[1].strip() for l in lines if l.startswith("Severity:")), "")
-        vuln = next((l for l in lines if l.startswith("Vulnerable:")), "")
-        fixed = next((l for l in lines if l.startswith("Not vulnerable:")), "")
-        cves = re.findall(r"CVE-\d{4}-\d+", li)
-        ident = cves[0] if cves else "nginx:" + title
+        cves = re.findall(r"\d{4}-\d+", a.get("cve", ""))
+        ident = f"CVE-{cves[0]}" if cves else "nginx:" + a["name"]
+        extra = []
+        if a.get("vulnerable"):
+            extra.append(f"Etkilenen: {a['vulnerable']}")
+        if a.get("good"):
+            extra.append(f"Güvenli: {a['good']}")
         items.append({
             "id": ident,
-            "title": f"nginx resmi duyuru – önem: {sev}",
-            "desc": f"{title}. {vuln}. {fixed}".strip(". "),
-            "url": NGINX_URL,
+            "title": "nginx resmi duyuru" + (f" – önem: {a['severity']}" if a.get("severity") else ""),
+            "desc": a["name"] + (". " + ". ".join(extra) if extra else ""),
+            "url": a.get("advisory") or "https://nginx.org/en/security_advisories.html",
             "src": "resmi",
         })
     return items
@@ -319,6 +322,8 @@ def send(text):
 def main():
     if not WEBHOOK:
         sys.exit("GCHAT_WEBHOOK_URL tanimli degil.")
+    if os.environ.get("TEST_MESAJI") == "true":
+        send("✅ Güvenlik açığı bildirimi bağlantısı çalışıyor. Yeni açıklar her gün 09:00 ve 21:00'de bu alana gelecek.")
 
     seen = load_seen()
     found = {}
