@@ -38,6 +38,17 @@ SEVERITIES = [s.upper() for s in CFG.get("seviyeler", ["CRITICAL"])]
 PRODUCTS = CFG.get("urunler", [])
 
 
+ERRORS = []
+
+
+def _note_error(url):
+    host = urllib.parse.urlparse(url).netloc
+    path = urllib.parse.urlparse(url).path
+    tag = host + ("" if host != "api.github.com" else " " + "/".join(path.split("/")[2:4]))
+    if tag not in ERRORS:
+        ERRORS.append(tag)
+
+
 def get_json(url, headers=None, retries=3):
     h = {"User-Agent": "vuln-alert/2.0"}
     h.update(headers or {})
@@ -49,8 +60,10 @@ def get_json(url, headers=None, retries=3):
             print(f"Hata ({url[:70]}...): {e}", file=sys.stderr)
             code = getattr(e, "code", None)
             if code and 400 <= code < 500 and code != 429:
+                _note_error(url)
                 return None  # kalici hata, tekrar denemeye gerek yok
             time.sleep(10 * (i + 1))
+    _note_error(url)
     return None
 
 
@@ -73,6 +86,7 @@ def get_text(url, retries=3):
         except Exception as e:
             print(f"Hata ({url}): {e}", file=sys.stderr)
             time.sleep(10 * (i + 1))
+    _note_error(url)
     return None
 
 
@@ -437,6 +451,18 @@ def send(text):
     time.sleep(1)
 
 
+def status_line(found_count):
+    tr = datetime.now(timezone.utc) + timedelta(hours=3)
+    n_src = len(OFFICIAL) + len(GH_REPOS) + len(GROUPS) + len(PRODUCTS)
+    if found_count:
+        msg = f"✅ {tr:%d.%m %H:%M} taraması bitti: {found_count} yeni açık bildirildi."
+    else:
+        msg = f"✅ {tr:%d.%m %H:%M} taraması bitti: {n_src} kaynak tarandı, yeni açık yok."
+    if ERRORS:
+        msg += "\n⚠️ Okunamayan kaynak: " + ", ".join(ERRORS[:8])
+    return msg
+
+
 def main():
     if not WEBHOOK:
         sys.exit("GCHAT_WEBHOOK_URL tanimli degil.")
@@ -460,6 +486,8 @@ def main():
     if not found:
         if seen != seen_before:
             save_seen(seen)
+        if os.environ.get("DURUM_MESAJI", "true") == "true":
+            send(status_line(0))
         print("Izlenen araclarda yeni acik yok.")
         return
 
@@ -481,6 +509,8 @@ def main():
     for key, _ in found.values():
         seen.add(key)
     save_seen(seen)
+    if ERRORS and os.environ.get("DURUM_MESAJI", "true") == "true":
+        send(status_line(len(lines)))
     print(f"{len(lines)} acik gonderildi.")
 
 
